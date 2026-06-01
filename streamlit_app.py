@@ -1,151 +1,81 @@
 import streamlit as st
+import folium
+from streamlit_folium import st_folium
 import pandas as pd
-import math
-from pathlib import Path
 
-# Set the title and favicon that appear in the Browser's tab bar.
-st.set_page_config(
-    page_title='GDP dashboard',
-    page_icon=':earth_americas:', # This is an emoji shortcode. Could be a URL too.
-)
+# 1. 스트림릿 페이지 설정 (웹브라우저 탭에 표시될 타이틀)
+st.set_page_config(page_title="국내 프로농구장 찾아가기", layout="wide", page_icon="🏀")
 
-# -----------------------------------------------------------------------------
-# Declare some useful functions.
+st.title("🏀 전국 남자프로농구(KBL) 경기장 위치 안내")
+st.markdown("왼쪽 메뉴에서 구단을 선택하면 해당 홈구장의 위치를 지도에서 바로 확인할 수 있습니다.")
 
-@st.cache_data
-def get_gdp_data():
-    """Grab GDP data from a CSV file.
-
-    This uses caching to avoid having to read the file every time. If we were
-    reading from an HTTP endpoint instead of a file, it's a good idea to set
-    a maximum age to the cache with the TTL argument: @st.cache_data(ttl='1d')
-    """
-
-    # Instead of a CSV on disk, you could read from an HTTP endpoint here too.
-    DATA_FILENAME = Path(__file__).parent/'data/gdp_data.csv'
-    raw_gdp_df = pd.read_csv(DATA_FILENAME)
-
-    MIN_YEAR = 1960
-    MAX_YEAR = 2022
-
-    # The data above has columns like:
-    # - Country Name
-    # - Country Code
-    # - [Stuff I don't care about]
-    # - GDP for 1960
-    # - GDP for 1961
-    # - GDP for 1962
-    # - ...
-    # - GDP for 2022
-    #
-    # ...but I want this instead:
-    # - Country Name
-    # - Country Code
-    # - Year
-    # - GDP
-    #
-    # So let's pivot all those year-columns into two: Year and GDP
-    gdp_df = raw_gdp_df.melt(
-        ['Country Code'],
-        [str(x) for x in range(MIN_YEAR, MAX_YEAR + 1)],
-        'Year',
-        'GDP',
-    )
-
-    # Convert years from string to integers
-    gdp_df['Year'] = pd.to_numeric(gdp_df['Year'])
-
-    return gdp_df
-
-gdp_df = get_gdp_data()
-
-# -----------------------------------------------------------------------------
-# Draw the actual page
-
-# Set the title that appears at the top of the page.
-'''
-# :earth_americas: GDP dashboard
-
-Browse GDP data from the [World Bank Open Data](https://data.worldbank.org/) website. As you'll
-notice, the data only goes to 2022 right now, and datapoints for certain years are often missing.
-But it's otherwise a great (and did I mention _free_?) source of data.
-'''
-
-# Add some spacing
-''
-''
-
-min_value = gdp_df['Year'].min()
-max_value = gdp_df['Year'].max()
-
-from_year, to_year = st.slider(
-    'Which years are you interested in?',
-    min_value=min_value,
-    max_value=max_value,
-    value=[min_value, max_value])
-
-countries = gdp_df['Country Code'].unique()
-
-if not len(countries):
-    st.warning("Select at least one country")
-
-selected_countries = st.multiselect(
-    'Which countries would you like to view?',
-    countries,
-    ['DEU', 'FRA', 'GBR', 'BRA', 'MEX', 'JPN'])
-
-''
-''
-''
-
-# Filter the data
-filtered_gdp_df = gdp_df[
-    (gdp_df['Country Code'].isin(selected_countries))
-    & (gdp_df['Year'] <= to_year)
-    & (from_year <= gdp_df['Year'])
+# 2. 데이터 정의 (KBL 10개 구단)
+kbl_stadiums = [
+    {"구단명": "원주 DB 프로미", "경기장": "원주종합체육관", "위도": 37.3491, "경도": 127.9312, "주소": "강원특별자치도 원주시 서원대로 281", "색상": "green"},
+    {"구단명": "서울 Samsung 썬더스", "경기장": "잠실실내체육관", "위도": 37.5148, "경도": 127.0732, "주소": "서울특별시 송파구 올림픽로 25", "색상": "blue"},
+    {"구단명": "서울 SK 나이츠", "경기장": "잠실학생체육관", "위도": 37.5126, "경도": 127.0719, "주소": "서울특별시 송파구 올림픽로 25", "색상": "red"},
+    {"구단명": "고양 소노 스카이거너스", "경기장": "고양 소노 아레나", "위도": 37.6621, "경도": 126.7512, "주소": "경기도 고양시 일산서구 중앙로 1601", "색상": "cadetblue"},
+    {"구단명": "수원 KT 소닉붐", "경기장": "수원 KT 소닉붐 아레나", "위도": 37.2863, "경도": 126.9800, "주소": "경기도 수원시 권선구 금곡로 46", "색상": "black"},
+    {"구단명": "안양 정관장 레드부스터스", "경기장": "안양실내체육관", "위도": 37.4045, "경도": 126.9213, "주소": "경기도 안양시 동안구 평촌대로 389", "색상": "darkred"},
+    {"구단명": "대구 한국가스공사 페가수스", "경기장": "대구체육관", "위도": 35.8929, "경도": 128.6053, "주소": "대구광역시 북구 대격로 105", "색상": "blue"},
+    {"구단명": "창원 LG 세이커스", "경기장": "창원체육관", "위도": 35.2343, "경도": 128.6946, "주소": "경상남도 창원시 성산구 원이대로 450", "색상": "red"},
+    {"구단명": "부산 KCC 이지스", "경기장": "부산 사직실내체육관", "위도": 35.1906, "경도": 129.0601, "주소": "부산광역시 동래구 사직로 55", "색상": "darkblue"},
+    {"구단명": "울산 현대모비스 피버스", "경기장": "울산동천체육관", "위도": 35.5647, "경도": 129.3418, "주소": "울산광역시 중구 염포로 85", "색상": "red"}
 ]
+df = pd.DataFrame(kbl_stadiums)
 
-st.header('GDP over time', divider='gray')
+# 3. 사이드바 구성 (조건문 및 리스트 활용)
+st.sidebar.header("🔍 검색 필터")
 
-''
+# 선택 박스에 '전체 보기'와 구단 리스트를 결합하여 제공
+team_options = ["전체 보기"] + list(df["구단명"])
+selected_team = st.sidebar.selectbox("원하는 구단을 선택하세요", team_options)
 
-st.line_chart(
-    filtered_gdp_df,
-    x='Year',
-    y='GDP',
-    color='Country Code',
-)
+# 4. 사용자의 선택에 따른 데이터 필터링 (조건문 활용)
+if selected_team == "전체 보기":
+    filtered_df = df
+    # 전체 보기일 때는 지도의 중심을 대한민국 중앙으로 설정
+    map_center = [36.3, 127.8]
+    zoom_level = 7
+else:
+    filtered_df = df[df["구단명"] == selected_team]
+    # 특정 구단을 선택하면 지도의 중심을 해당 경기장 좌표로 자동 이동
+    map_center = [filtered_df.iloc[0]["위도"], filtered_df.iloc[0]["경도"]]
+    zoom_level = 14
 
-''
-''
+# 화면을 2개의 칸(Column)으로 분할
+col1, col2 = st.columns([2, 1])
 
+with col1:
+    # 5. 폴리움 지도 생성
+    m = folium.Map(location=map_center, zoom_start=zoom_level)
 
-first_year = gdp_df[gdp_df['Year'] == from_year]
-last_year = gdp_df[gdp_df['Year'] == to_year]
+    # 필터링된 데이터만 반복문(for)을 돌며 지도에 마커 추가
+    for idx, row in filtered_df.iterrows():
+        popup_html = f"""
+        <div style='width:200px;'>
+            <b>🏀 {row['구단명']}</b><br>
+            <hr style='margin:5px 0;'>
+            <b>체육관:</b> {row['경기장']}<br>
+            <span style='font-size:11px; color:gray;'>{row['주소']}</span>
+        </div>
+        """
+        folium.Marker(
+            location=[row['위도'], row['경도']],
+            popup=folium.Popup(popup_html, max_width=250),
+            tooltip=row['구단명'],
+            icon=folium.Icon(color=row['색상'], icon='info-sign')
+        ).add_to(m)
 
-st.header(f'GDP in {to_year}', divider='gray')
+    # 스트림릿 웹 화면에 지도 띄우기
+    st_folium(m, width=800, height=550)
 
-''
-
-cols = st.columns(4)
-
-for i, country in enumerate(selected_countries):
-    col = cols[i % len(cols)]
-
-    with col:
-        first_gdp = first_year[first_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-        last_gdp = last_year[last_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-
-        if math.isnan(first_gdp):
-            growth = 'n/a'
-            delta_color = 'off'
-        else:
-            growth = f'{last_gdp / first_gdp:,.2f}x'
-            delta_color = 'normal'
-
-        st.metric(
-            label=f'{country} GDP',
-            value=f'{last_gdp:,.0f}B',
-            delta=growth,
-            delta_color=delta_color
-        )
+with col2:
+    # 6. 선택된 구장의 상세 정보를 텍스트로도 깔끔하게 표시
+    st.subheader("📋 경기장 상세 정보")
+    for idx, row in filtered_df.iterrows():
+        st.info(f"""
+        **구단명:** {row['구단명']}  
+        **홈구장:** {row['경기장']}  
+        **주소:** {row['주소']}
+        """)
